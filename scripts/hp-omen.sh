@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # HP OMEN 16-ap0xxx (placa 8D24), kernel 7.3: controlador hp-wmi con hp-omen.patch, para
 # que el perfil de energía llegue al firmware. NO OFICIAL: controla los ventiladores.
-# También instala el sensor de la NPU para Monitor del sistema. Solo el sensor (por ejemplo
-# tras actualizar Plasma): ./scripts/hp-omen.sh --sensor
+# También instala el sensor de la NPU y la página OMEN de Monitor del sistema. Solo eso (por
+# ejemplo tras actualizar Plasma): ./scripts/hp-omen.sh --sensor
 #   ./install.sh hp-omen               instalar (se deshace solo si no giran)
-#   ./scripts/hp-omen.sh --quitar      quitar el sensor de la NPU y el parche
+#   ./scripts/hp-omen.sh --quitar      quitar la página, el sensor y el parche
 . "$(dirname "$0")/lib.sh"
 
 PLACA="8D24"
@@ -17,6 +17,8 @@ SHA256="e7555ab369f8d24dcc203015aee221ce7251f6ea54c718ca284864574f6d1b0b"
 VENTILADORES="/sys/devices/platform/hp-wmi/hwmon"
 SENSOR_NPU="/usr/lib/qt6/plugins/ksystemstats/libksystemstats_plugin_npu.so"
 CODIGO_NPU="$(dirname "$(readlink -f "$0")")/../monitor/npu"
+PAGINA="$(dirname "$(readlink -f "$0")")/../monitor/omen.page"
+PAGINAS="$HOME/.local/share/plasma-systemmonitor"
 
 reiniciar_sensores() {
     systemctl --user try-restart plasma-ksystemstats.service || true
@@ -32,6 +34,14 @@ sensor_npu() {
 quitar_sensor_npu() {
     sudo rm -f "$SENSOR_NPU"
     reiniciar_sensores
+}
+
+# Solo si no existe: Monitor del sistema guarda ahí tus cambios
+pagina_monitor() {
+    mkdir -p "$PAGINAS"
+    if [ ! -f "$PAGINAS/omen.page" ]; then
+        cp "$PAGINA" "$PAGINAS/"
+    fi
 }
 
 recargar() {
@@ -78,6 +88,7 @@ giran() {
 }
 
 if [ "${1:-}" = --quitar ]; then
+    rm -f "$PAGINAS/omen.page"
     if [ -f "$SENSOR_NPU" ]; then
         pedir_sudo
         paso "Quitar el sensor de la NPU" quitar_sensor_npu
@@ -103,6 +114,7 @@ if [ "${1:-}" = --sensor ]; then
     paquetes "Herramientas para el sensor de la NPU" base-devel cmake extra-cmake-modules libksysguard
     pedir_sudo
     paso "Sensor de la NPU" sensor_npu
+    paso "Página OMEN del monitor" pagina_monitor
     exit 0
 fi
 

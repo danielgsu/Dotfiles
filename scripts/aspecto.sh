@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Aspecto de KDE Plasma: Catppuccin Mocha, Papirus, Bibata, Inter, JetBrains Mono y Starship
-# En el HP OMEN añade la página OMEN de Monitor del sistema (su sensor de NPU: hp-omen.sh)
 # Para volver atrás: ./install.sh restaurar-aspecto
 . "$(dirname "$0")/lib.sh"
 
@@ -127,17 +126,6 @@ panels().forEach(function (p) {
 });'
 }
 
-# --- Monitor del sistema ---
-pagina_monitor() {
-    mkdir -p "$DATOS/plasma-systemmonitor"
-    # Solo si no existe: Monitor del sistema guarda ahí tus cambios
-    if [ -f "$DATOS/plasma-systemmonitor/omen.page" ]; then
-        echo "omen.page ya existe: se conserva (bórrala para recuperar la del repositorio)"
-    else
-        cp "$(dirname "$(readlink -f "$0")")/../monitor/omen.page" "$DATOS/plasma-systemmonitor/"
-    fi
-}
-
 paquetes "Iconos, fuentes y Starship" papirus-icon-theme inter-font ttf-jetbrains-mono-nerd starship
 paquetes_aur "Cursor Bibata" bibata-cursor-theme-bin
 paso "Copia del aspecto original" copiar_original
@@ -147,7 +135,4 @@ paso "Konsole" konsole_perfil
 paso "Yakuake" yakuake_aspecto
 paso "Prompt Starship" prompt
 paso "Panel" panel
-if [ "$(cat /sys/class/dmi/id/board_name)" = 8D24 ]; then
-    paso "Página OMEN del monitor" pagina_monitor
-fi
 aviso "Cierra la sesión y vuelve a entrar para verlo completo"
