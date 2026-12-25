@@ -1,0 +1,159 @@
+hp-wmi (kernel 7.3.9) para la placa HP 8D24:
+- entrada de la placa: Linux, commit d9fce5c6e06b
+- modo automático de los ventiladores: WinTone,
+  https://github.com/WinTone01/omen-linux-driver (parche 0002)
+- sin límite de 0 W al cambiar de corriente: misma idea que el commit 5850637bc959
+Licencia: GPL-2.0-or-later, como el original.
+
+--- a/hp-wmi.c
++++ b/hp-wmi.c
+@@ -60,6 +60,12 @@
+ };
+ 
+ #define HP_FAN_SPEED_AUTOMATIC	 0x00
++/*
++ * Some boards take 0 as a literal setpoint and stop the fans until the
++ * user-defined state times out; their firmware's own automatic setpoint
++ * is 0xff, which is what it writes itself when that state expires.
++ */
++#define HP_FAN_SPEED_FIRMWARE_AUTO 0xff
+ #define HP_POWER_LIMIT_DEFAULT	 0x00
+ #define HP_POWER_LIMIT_NO_CHANGE 0xFF
+ #define HPWMI_MUX_MODE_UMA		BIT(0)
+@@ -146,6 +152,8 @@
+ struct hp_wmi_fan_profile_params {
+ 	int (*get_fan_speed)(int fan);
+ 	bool fan_table;
++	/* Setpoint that returns the fans to the firmware's own curve. */
++	u8 auto_speed;
+ };
+ 
+ struct hp_wmi_board_params {
+@@ -170,9 +178,15 @@
+ 	.fan_profile		= &victus_s_fan_profile_params,
+ };
+ 
++static const struct hp_wmi_fan_profile_params omen_v1_legacy_fan_profile_params = {
++	.get_fan_speed	= hp_wmi_get_fan_speed_victus_s,
++	.fan_table	= true,
++	.auto_speed	= HP_FAN_SPEED_FIRMWARE_AUTO,
++};
++
+ static const struct hp_wmi_board_params omen_v1_legacy_board_params = {
+ 	.thermal_profile	= &omen_v1_legacy_thermal_params,
+-	.fan_profile		= &victus_s_fan_profile_params,
++	.fan_profile		= &omen_v1_legacy_fan_profile_params,
+ };
+ 
+ static const struct hp_wmi_board_params omen_v1_no_ec_board_params = {
+@@ -321,6 +335,10 @@
+ 		.driver_data = (void *)&victus_s_board_params,
+ 	},
+ 	{
++		.matches = { DMI_MATCH(DMI_BOARD_NAME, "8D24") },
++		.driver_data = (void *)&omen_v1_legacy_board_params,
++	},
++	{
+ 		.matches = { DMI_MATCH(DMI_BOARD_NAME, "8D26") },
+ 		.driver_data = (void *)&omen_v1_legacy_board_params,
+ 	},
+@@ -579,6 +597,7 @@
+ 	u8 mode;
+ 	u8 cpu_pwm;
+ 	u8 gpu_pwm;
++	u8 auto_speed;
+ 	struct delayed_work keep_alive_dwork;
+ };
+ 
+@@ -906,10 +925,25 @@
+ 	return enabled;
+ }
+ 
++static int hp_wmi_fan_speed_write(u8 cpu_speed, u8 gpu_speed)
++{
++	u8 fan_speed[2] = { cpu_speed, gpu_speed };
++	int ret;
++
++	ret = hp_wmi_get_fan_count_userdefine_trigger();
++	if (ret < 0)
++		return ret;
++	/* Max fans need to be explicitly disabled */
++	ret = hp_wmi_fan_speed_max_set(0);
++	if (ret < 0)
++		return ret;
++	return hp_wmi_perform_query(HPWMI_VICTUS_S_FAN_SPEED_SET_QUERY, HPWMI_GM,
++				    &fan_speed, sizeof(fan_speed), 0);
++}
++
+ static int hp_wmi_fan_speed_set(struct hp_wmi_hwmon_priv *priv)
+ {
+ 	u8 fan_speed[2];
+-	int ret;
+ 
+ 	if (priv->cpu_pwm == HP_FAN_SPEED_AUTOMATIC)
+ 		fan_speed[CPU_FAN] = HP_FAN_SPEED_AUTOMATIC;
+@@ -921,24 +955,14 @@
+ 	else
+ 		fan_speed[GPU_FAN] = pwm_to_rpm(priv->gpu_pwm, priv);
+ 
+-	ret = hp_wmi_get_fan_count_userdefine_trigger();
+-	if (ret < 0)
+-		return ret;
+-	/* Max fans need to be explicitly disabled */
+-	ret = hp_wmi_fan_speed_max_set(0);
+-	if (ret < 0)
+-		return ret;
+-	ret = hp_wmi_perform_query(HPWMI_VICTUS_S_FAN_SPEED_SET_QUERY, HPWMI_GM,
+-				   &fan_speed, sizeof(fan_speed), 0);
+-
+-	return ret;
++	return hp_wmi_fan_speed_write(fan_speed[CPU_FAN], fan_speed[GPU_FAN]);
+ }
+ 
+ static int hp_wmi_fan_speed_reset(struct hp_wmi_hwmon_priv *priv)
+ {
+ 	priv->cpu_pwm = HP_FAN_SPEED_AUTOMATIC;
+ 	priv->gpu_pwm = HP_FAN_SPEED_AUTOMATIC;
+-	return hp_wmi_fan_speed_set(priv);
++	return hp_wmi_fan_speed_write(priv->auto_speed, priv->auto_speed);
+ }
+ 
+ static int hp_wmi_fan_speed_max_reset(struct hp_wmi_hwmon_priv *priv)
+@@ -2349,6 +2373,10 @@
+ 	 * Seen on HP 16-s1034nf (board 8C9C) with F.11 and F.13 BIOS versions.
+ 	 */
+ 
++	/* 8D24 stores the 0 below as a literal 0 W limit: leave its limits alone */
++	if (dmi_match(DMI_BOARD_NAME, "8D24"))
++		return NOTIFY_OK;
++
+ 	if (actual_profile == PLATFORM_PROFILE_PERFORMANCE) {
+ 		pr_debug("Triggering CPU PL1/PL2 actualization\n");
+ 		err = victus_s_set_cpu_pl1_pl2(HP_POWER_LIMIT_DEFAULT,
+@@ -2664,7 +2692,16 @@
+ 		}
+ 		if (ret < 0)
+ 			return ret;
+-		cancel_delayed_work(&priv->keep_alive_dwork);
++		/*
++		 * Where automatic is a setpoint of its own, the user-defined
++		 * state has to be kept alive like any other, or it times out
++		 * and the firmware resets the thermal profile with it.
++		 */
++		if (priv->auto_speed != HP_FAN_SPEED_AUTOMATIC)
++			mod_delayed_work(system_dfl_wq, &priv->keep_alive_dwork,
++					 secs_to_jiffies(KEEP_ALIVE_DELAY_SECS));
++		else
++			cancel_delayed_work(&priv->keep_alive_dwork);
+ 		return 0;
+ 	default:
+ 		/* shouldn't happen */
+@@ -2850,6 +2887,8 @@
+ 
+ 	/* Default behaviour on hwmon init is automatic mode */
+ 	priv->mode = PWM_MODE_AUTO;
++	priv->auto_speed = hp_wmi_fan_profile() ?
++			   hp_wmi_fan_profile()->auto_speed : HP_FAN_SPEED_AUTOMATIC;
+ 
+ 	/* Bypass devices without fan control support. */
+ 	if (!hp_wmi_fan_table_supported())
