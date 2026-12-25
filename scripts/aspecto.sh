@@ -9,6 +9,7 @@ CURSOR="Bibata-Modern-Ice"
 FUENTE="Inter"
 FUENTE_MONO="JetBrainsMono Nerd Font Mono"
 OPACIDAD="0.92"    # terminal: 1 = opaca
+SIN_TECLADO="/etc/sddm.conf.d/zz-sin-teclado-virtual.conf"
 
 CONFIG="$HOME/.config"
 DATOS="$HOME/.local/share"
@@ -126,6 +127,12 @@ panels().forEach(function (p) {
 });'
 }
 
+# --- Pantalla de inicio de sesión ---
+# Manjaro activa un teclado en pantalla; este archivo se lee después y lo anula
+sin_teclado_virtual() {
+    printf '[General]\nInputMethod=\n' | sudo tee "$SIN_TECLADO"
+}
+
 paquetes "Iconos, fuentes y Starship" papirus-icon-theme inter-font ttf-jetbrains-mono-nerd starship
 paquetes_aur "Cursor Bibata" bibata-cursor-theme-bin
 paso "Copia del aspecto original" copiar_original
@@ -135,4 +142,8 @@ paso "Konsole" konsole_perfil
 paso "Yakuake" yakuake_aspecto
 paso "Prompt Starship" prompt
 paso "Panel" panel
+if [ -f /etc/sddm.conf.d/virtualkeyboard.conf ] && [ ! -f "$SIN_TECLADO" ]; then
+    pedir_sudo
+    paso "Quitar el teclado virtual del inicio de sesión" sin_teclado_virtual
+fi
 aviso "Cierra la sesión y vuelve a entrar para verlo completo"

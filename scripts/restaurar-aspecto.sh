@@ -30,4 +30,9 @@ restaurar() {
 }
 
 paso "Aspecto original" restaurar
+SIN_TECLADO="/etc/sddm.conf.d/zz-sin-teclado-virtual.conf"
+if [ -f "$SIN_TECLADO" ]; then
+    pedir_sudo
+    paso "Teclado virtual del inicio de sesión" sudo rm "$SIN_TECLADO"
+fi
 aviso "Cierra la sesión y vuelve a entrar"
