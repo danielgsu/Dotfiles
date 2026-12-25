@@ -42,6 +42,12 @@ pagina_monitor() {
     if [ ! -f "$PAGINAS/omen.page" ]; then
         cp "$PAGINA" "$PAGINAS/"
     fi
+    # La primera de la lista y la que se abre al entrar, salvo que ya hayas elegido otro orden
+    if [ -z "$(kreadconfig6 --file systemmonitorrc --group General --key pageOrder)" ]; then
+        kwriteconfig6 --file systemmonitorrc --group General --key pageOrder \
+            "omen.page,overview.page,applications.page,history.page,processes.page"
+        kwriteconfig6 --file systemmonitorrc --group General --key startPage omen.page
+    fi
 }
 
 recargar() {
@@ -89,6 +95,10 @@ giran() {
 
 if [ "${1:-}" = --quitar ]; then
     rm -f "$PAGINAS/omen.page"
+    if [ "$(kreadconfig6 --file systemmonitorrc --group General --key startPage)" = omen.page ]; then
+        kwriteconfig6 --file systemmonitorrc --group General --key startPage --delete
+        kwriteconfig6 --file systemmonitorrc --group General --key pageOrder --delete
+    fi
     if [ -f "$SENSOR_NPU" ]; then
         pedir_sudo
         paso "Quitar el sensor de la NPU" quitar_sensor_npu
