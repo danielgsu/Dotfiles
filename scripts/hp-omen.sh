@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # HP OMEN 16-ap0xxx (placa 8D24), kernel 7.3: controlador hp-wmi con hp-omen.patch, para
 # que el perfil de energía llegue al firmware. NO OFICIAL: controla los ventiladores.
-# También instala el sensor de la NPU para Monitor del sistema.
+# También instala el sensor de la NPU para Monitor del sistema. Solo el sensor (por ejemplo
+# tras actualizar Plasma): ./scripts/hp-omen.sh --sensor
 #   ./install.sh hp-omen               instalar (se deshace solo si no giran)
 #   ./scripts/hp-omen.sh --quitar      quitar el sensor de la NPU y el parche
 . "$(dirname "$0")/lib.sh"
@@ -98,10 +99,16 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# Va antes de mirar el kernel: el sensor no depende de la versión del parche
-paquetes "Herramientas para el sensor de la NPU" base-devel cmake extra-cmake-modules libksysguard
-pedir_sudo
-paso "Sensor de la NPU" sensor_npu
+if [ "${1:-}" = --sensor ]; then
+    paquetes "Herramientas para el sensor de la NPU" base-devel cmake extra-cmake-modules libksysguard
+    pedir_sudo
+    paso "Sensor de la NPU" sensor_npu
+    exit 0
+fi
+
+# En un proceso aparte: el sensor es opcional y su fallo no debe impedir el parche.
+# Va antes de mirar el kernel porque no depende de su versión.
+bash "$0" --sensor || aviso "No se ha instalado el sensor de la NPU; sigo con el parche"
 
 kernel="$(uname -r)"
 if [[ "$kernel" != 7.3.* ]]; then

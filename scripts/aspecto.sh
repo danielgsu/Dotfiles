@@ -130,7 +130,12 @@ panels().forEach(function (p) {
 # --- Monitor del sistema ---
 pagina_monitor() {
     mkdir -p "$DATOS/plasma-systemmonitor"
-    cp "$(dirname "$(readlink -f "$0")")/../monitor/omen.page" "$DATOS/plasma-systemmonitor/"
+    # Solo si no existe: Monitor del sistema guarda ahí tus cambios
+    if [ -f "$DATOS/plasma-systemmonitor/omen.page" ]; then
+        echo "omen.page ya existe: se conserva (bórrala para recuperar la del repositorio)"
+    else
+        cp "$(dirname "$(readlink -f "$0")")/../monitor/omen.page" "$DATOS/plasma-systemmonitor/"
+    fi
 }
 
 paquetes "Iconos, fuentes y Starship" papirus-icon-theme inter-font ttf-jetbrains-mono-nerd starship
