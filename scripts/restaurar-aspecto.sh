@@ -30,4 +30,5 @@ restaurar() {
 }
 
 paso "Aspecto original" restaurar
+rm -f "$HOME/.local/share/plasma-systemmonitor/omen.page"
 aviso "Cierra la sesión y vuelve a entrar"

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # HP OMEN 16-ap0xxx (placa 8D24), kernel 7.3: controlador hp-wmi con hp-omen.patch, para
 # que el perfil de energía llegue al firmware. NO OFICIAL: controla los ventiladores.
+# También instala el sensor de la NPU para Monitor del sistema.
 #   ./install.sh hp-omen               instalar (se deshace solo si no giran)
-#   ./scripts/hp-omen.sh --quitar      volver al controlador original
+#   ./scripts/hp-omen.sh --quitar      quitar el sensor de la NPU y el parche
 . "$(dirname "$0")/lib.sh"
 
 PLACA="8D24"
@@ -13,6 +14,24 @@ PARCHE="$(dirname "$(readlink -f "$0")")/hp-omen.patch"
 URL="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/plain/drivers/platform/x86/hp/hp-wmi.c?h=v7.3.9"
 SHA256="e7555ab369f8d24dcc203015aee221ce7251f6ea54c718ca284864574f6d1b0b"
 VENTILADORES="/sys/devices/platform/hp-wmi/hwmon"
+SENSOR_NPU="/usr/lib/qt6/plugins/ksystemstats/libksystemstats_plugin_npu.so"
+CODIGO_NPU="$(dirname "$(readlink -f "$0")")/../monitor/npu"
+
+reiniciar_sensores() {
+    systemctl --user try-restart plasma-ksystemstats.service || true
+}
+
+sensor_npu() {
+    cmake -S "$CODIGO_NPU" -B "$tmp/npu" -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$tmp/npu"
+    sudo install -Dm755 "$tmp/npu/libksystemstats_plugin_npu.so" "$SENSOR_NPU"
+    reiniciar_sensores
+}
+
+quitar_sensor_npu() {
+    sudo rm -f "$SENSOR_NPU"
+    reiniciar_sensores
+}
 
 recargar() {
     sudo modprobe -r hp_wmi
@@ -58,6 +77,10 @@ giran() {
 }
 
 if [ "${1:-}" = --quitar ]; then
+    if [ -f "$SENSOR_NPU" ]; then
+        pedir_sudo
+        paso "Quitar el sensor de la NPU" quitar_sensor_npu
+    fi
     if [ -d "/var/lib/dkms/$NOMBRE" ] || [ -d "$FUENTE" ]; then
         pedir_sudo
         paso "Controlador original" quitar
@@ -72,6 +95,14 @@ if [ "$(cat /sys/class/dmi/id/board_name)" != "$PLACA" ]; then
     exit 0
 fi
 
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+# Va antes de mirar el kernel: el sensor no depende de la versión del parche
+paquetes "Herramientas para el sensor de la NPU" base-devel cmake extra-cmake-modules libksysguard
+pedir_sudo
+paso "Sensor de la NPU" sensor_npu
+
 kernel="$(uname -r)"
 if [[ "$kernel" != 7.3.* ]]; then
     mal "El parche es para el kernel 7.3 y tienes el $kernel"
@@ -83,9 +114,6 @@ if [ "$cabeceras" = -headers ]; then
     mal "El kernel se ha actualizado: reinicia y vuelve a ejecutarlo"
     exit 1
 fi
-
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
 
 paquetes "DKMS y cabeceras del kernel" base-devel dkms "$cabeceras"
 if [ ! -d "/usr/lib/modules/$kernel/build" ]; then
